@@ -302,7 +302,9 @@ fun HomeScreen(
     }
 
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
-    val picked = shown.filter { it.id in chosen }
+    val picked = remember(list, chosen) {
+        if (chosen.isEmpty()) emptyList() else shown.filter { it.id in chosen }
+    }
     val hasFolders = page == 0 && tab < 2 && folders.all.any { it.assets == (tab == 1) }
     val movePill = page == 0 && tab < 2 && chosen.isNotEmpty()
     val goTab = { it: Int -> tab = it; folders.open = null }
@@ -840,10 +842,20 @@ internal fun homeList(projects: List<ProjectInfo>, assets: Boolean, query: Strin
     val shown = when {
         everywhere -> mine.filter { matchesSearch(query, it.title) }
         open != null -> mine.filter { it.id in open.items }
-        else -> mine.filter { info -> own.none { info.id in it.items } }
+        own.isEmpty() -> mine
+        else -> {
+            val filed = own.flatMapTo(HashSet<String>()) { it.items }
+            mine.filterNot { it.id in filed }
+        }
     }
     val dirs = if (open != null && !everywhere) emptyList() else own.filter { matchesSearch(query, it.name) }
-    return HomeList(shown, dirs.map { folder -> ListRow.Dir(folder, mine.filter { it.id in folder.items }.sortedByDescending { it.modified }) })
+    if (dirs.isEmpty()) return HomeList(shown, emptyList())
+    val byId = mine.withIndex().associateBy { it.value.id }
+    return HomeList(shown, dirs.map { folder ->
+        val entries = folder.items.distinct().mapNotNull { byId[it] }
+            .sortedWith(compareByDescending<IndexedValue<ProjectInfo>> { it.value.modified }.thenBy { it.index })
+        ListRow.Dir(folder, entries.map { it.value })
+    })
 }
 
 internal fun listLines(rows: List<ListRow>, columns: Int): List<List<ListRow>> {
@@ -951,8 +963,8 @@ private fun ProjectCard(
     Box(
         modifier.padding(bottom = 12.dp).fillMaxWidth().then(if (square) Modifier.aspectRatio(1f) else Modifier.heightIn(min = 96.dp))
             .onGloballyPositioned { coords[0] = it }
-            .clip(RoundedCornerShape(12.dp)).background(Am.Card)
-            .border(2.dp, animatedColor(if (selected) Am.Accent else Color.Transparent), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp)).background(Am.Card)
+            .border(2.dp, if (selected) Am.HomeAccent else Color.Transparent, RoundedCornerShape(18.dp))
             .combinedClickable(onLongClick = onChoose, onClick = if (selecting) onChoose else onOpen),
     ) {
         if (square) SquareProject(info, version, thumbs, pinned, place)
@@ -962,7 +974,7 @@ private fun ProjectCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (pinned) Icon(HomeIcons.Pin, stringResource(R.string.home_pinned), Modifier.padding(end = 4.dp).size(16.dp), tint = Am.Accent)
                     Text(
-                        info.title, color = Am.Navy, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold,
+                        info.title, color = Am.Navy, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -1156,7 +1168,7 @@ internal fun rememberThumb(info: ProjectInfo, version: Int, cache: MutableMap<St
 @Composable
 private fun Thumbnail(info: ProjectInfo, version: Int, cache: MutableMap<String, Thumb>, modifier: Modifier) {
     val bitmap = rememberThumb(info, version, cache)
-    Box(modifier.size(80.dp).clip(RoundedCornerShape(8.dp)).background(Am.HomePanel)) {
+    Box(modifier.size(80.dp).clip(RoundedCornerShape(12.dp)).background(Am.HomePanel)) {
         bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
         if (!info.damaged) Text(
             duration(info.durationMs),
